@@ -1,0 +1,67 @@
+MADRASAH FACULTY APP - SETUP
+Use a computer if you can. Menu names on websites may differ slightly.
+
+PART 1. CREATE THE FREE DATABASE (Firebase)
+1. Open console.firebase.google.com and sign in with the madrasah's Google account.
+2. Create a project (any name). Google Analytics is not needed. Stay on the free "Spark" plan.
+3. Open Authentication > Get started > Sign-in method. Enable "Email/Password".
+4. Open Firestore Database > Create database. Choose a nearby location such as
+   asia-south1 (Mumbai). Choose "production mode"
+   (and "Standard" edition if asked).
+5. In Firestore, open the "Rules" tab. Delete everything there, paste ALL the text
+   from the file firestore.rules, and press "Publish".
+   IMPORTANT: Without these rules the app will not work correctly. Never use "test mode".
+6. Open Project settings (gear icon) > General > Your apps > Web (</>) icon.
+   Register the app. Copy the part inside  const firebaseConfig = { ... }
+7. Open config.js in a text editor. Replace the word null with that { ... } block,
+   keeping "window.FIREBASE_CONFIG =" in front and ";" at the end. Save.
+
+PART 2. PUT THE APP ONLINE (GitHub Pages)
+8.  On github.com create a NEW public repository, for example: madrasah-app
+    (Do not use your daily-khata repository.)
+9.  Upload all the files from this folder (not the zip itself).
+10. Settings > Pages > Branch: main, / (root) > Save.
+11. After a few minutes your address appears:
+    https://YOUR-USERNAME.github.io/madrasah-app/
+
+PART 3. MAKE THE FIRST ADMIN (principal or the person in charge)
+12. Open your address and tap "Create new account" (নতুন অ্যাকাউন্ট).
+13. The "Waiting for approval" screen shows your user ID. Copy it.
+14. In Firebase > Firestore Database > Data: "Start collection".
+    Collection ID: admins
+    Document ID:   paste your user ID
+    Add one field: name = role, type = string, value = admin
+    Save. Reopen the app. You are now the admin.
+
+PART 4. FILL IN THE MADRASAH (admin, "Manage" / পরিচালনা button)
+15. Madrasah details.
+16. Add classes.
+17. Ask teachers to open the address and create accounts. Check each name, mobile
+    and email, then tap Approve. Approve only people you know.
+18. Under each class, add subjects and choose the teacher who enters marks.
+19. Add students on the "People" (তালিকা) tab.
+20. Add an exam. Lock it when marks are final.
+21. Add the routine and notices on the Home screen.
+
+INSTALL ON ANDROID
+Open the address in Chrome > menu > Add to Home screen / Install app.
+
+TEST BEFORE REAL USE
+With two accounts (admin and one teacher), check that:
+- the teacher can enter marks only for assigned subjects;
+- a locked exam cannot be edited;
+- group and private messages arrive;
+- a new, unapproved account sees only the waiting screen.
+
+GOOD TO KNOW
+- The code is public on GitHub, but student data is in Firebase and protected by the rules.
+  The values in config.js are not passwords. Never upload any password or "service account" file.
+- Whoever owns the Firebase project can see all data, including private chats.
+- There are no phone notifications for new messages.
+- Offline: sign in and open each screen once while online. Changes made offline are
+  sent later; keep the app open until you are online again. Do not sign out while offline.
+- If two people change the same mark, the later change is kept.
+- Results use the GPA 5.00 scale (A+ 80+, A 70+, A- 60+, B 50+, C 40+, D 33+, F below 33).
+  GPA is the plain average of all subjects; any F means failed. There is no separate
+  "4th subject" rule and no separate written/MCQ pass marks.
+- Free plan limits per day: about 50,000 reads and 20,000 writes.
