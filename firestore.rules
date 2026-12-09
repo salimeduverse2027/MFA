@@ -1,0 +1,129 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function admin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function member() {
+      return signedIn() && (admin() ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true);
+    }
+
+    // Admins are added only by hand in the Firebase console.
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if (signedIn() && request.auth.uid == uid) || admin() ||
+        (member() && resource.data.approved == true);
+      allow list: if admin() || (member() && resource.data.approved == true);
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'designation', 'phone', 'email', 'approved'])
+        && request.resource.data.approved == false
+        && request.resource.data.email == request.auth.token.email;
+      allow update: if admin() || (signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'designation', 'phone']));
+      allow delete: if admin();
+    }
+
+    // CHANGED (v2): the madrasah name, address and logo may be read before sign-in, so the login page can show them.
+    // Everything else is unchanged: only admins can write; listing the collection still needs approval.
+    match /config/{id} {
+      allow get: if id == 'madrasah' || member();
+      allow list: if member();
+      allow write: if admin();
+    }
+    match /classes/{id}  { allow read: if member(); allow write: if admin(); }
+    match /exams/{id}    { allow read: if member(); allow write: if admin(); }
+    match /students/{id} { allow read: if member(); allow write: if admin(); }
+    match /notices/{id}  { allow read: if member(); allow write: if admin(); }
+
+    // ---- NEW in v2: all of these are new collections; no existing data is touched ----
+    // ---- NEW in v3 (additive; nothing existing changes) ----
+    // Sections belong to one class each. Everyone approved may read them; only admins change them.
+    match /sections/{id} { allow read: if member(); allow write: if admin(); }
+    // Component fee plans: administrators only (like payments and waivers).
+    match /feePlans/{id} { allow read, write: if admin(); }
+
+    match /periods/{id} { allow read: if member(); allow write: if admin(); }
+
+    // Fees and money records: administrators only.
+    match /payments/{id} { allow read, write: if admin(); }
+    match /waivers/{id}  { allow read, write: if admin(); }
+
+    // Each person's own notification inbox. Others may only add to it, never read or change it.
+    match /userNotifs/{uid}/items/{id} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create: if member() && request.auth.uid != uid
+        && request.resource.data.keys().hasOnly(['type', 'title', 'text', 'link', 'from', 'at', 'read'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.read == false
+        && request.resource.data.type in ['msg', 'group', 'notice']
+        && (request.resource.data.type != 'notice' || admin())
+        && request.resource.data.title is string && request.resource.data.title.size() <= 100
+        && request.resource.data.text is string && request.resource.data.text.size() <= 140
+        && request.resource.data.at == request.time;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+    }
+
+    // Each person's own notification settings.
+    match /userPrefs/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['msg', 'group', 'notice', 'push']);
+    }
+
+    // CHANGED (v3): attendance may be written only by an admin or by a teacher the admin assigned to that class
+    // (users/{uid}.attendanceClasses). A section record is named classId_sectionId_date; an older whole-class
+    // record is named classId_date. Reading stays open to approved teachers, as before.
+    match /attendance/{id} {
+      function mayTake(classId) {
+        return admin() || (member() &&
+          classId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('attendanceClasses', []));
+      }
+      allow read: if member();
+      allow create, update: if member()
+        && mayTake(request.resource.data.classId)
+        && (id == request.resource.data.classId + '_' + request.resource.data.date
+          || (request.resource.data.sectionId is string
+              && id == request.resource.data.classId + '_' + request.resource.data.sectionId + '_' + request.resource.data.date))
+        && request.resource.data.month == request.resource.data.date[0:7]
+        && request.resource.data.by == request.auth.uid;
+      allow delete: if admin();
+    }
+
+    // Only the admin or the teacher assigned to a subject may write its marks.
+    match /marks/{id} {
+      allow read: if member();
+      allow create, update: if member()
+        && id == request.resource.data.examId + '_' + request.resource.data.classId + '_' + request.resource.data.subjectId
+        && request.resource.data.by == request.auth.uid
+        && get(/databases/$(database)/documents/exams/$(request.resource.data.examId)).data.locked == false
+        && (admin() ||
+          get(/databases/$(database)/documents/classes/$(request.resource.data.classId))
+            .data.subjects[request.resource.data.subjectId].teacher == request.auth.uid);
+      allow delete: if admin();
+    }
+
+    // "group" is for all teachers. A private chat is named uidA__uidB.
+    match /chats/{chat}/messages/{message} {
+      function inChat() {
+        return member() && (chat == 'group' ||
+          (chat.split('__').size() == 2 && request.auth.uid in chat.split('__')));
+      }
+      allow read: if inChat();
+      allow create: if inChat()
+        && request.resource.data.keys().hasOnly(['from', 'text', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.at == request.time;
+      allow delete: if inChat() && (resource.data.from == request.auth.uid || (chat == 'group' && admin()));
+    }
+  }
+}
